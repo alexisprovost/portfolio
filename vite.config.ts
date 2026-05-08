@@ -32,6 +32,15 @@ export default defineConfig({
     tailwindcss(),
     fontPreload(),
   ],
+  server: {
+    proxy: {
+      "/api": {
+        target: "https://alexisprovost.com",
+        changeOrigin: true,
+        secure: true,
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": resolve(__dirname, "./src"),

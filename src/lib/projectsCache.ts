@@ -59,3 +59,51 @@ export function invalidateProjectsCache() {
   cacheLocale = null;
   fetchPromise = null;
 }
+
+export interface SearchIndexEntry {
+  id: number;
+  name: string;
+  searchText: string;
+  keywords: string[];
+  technologies: { id: number; name: string }[];
+}
+
+let cachedIndex: SearchIndexEntry[] | null = null;
+let indexLocale: string | null = null;
+let indexPromise: Promise<SearchIndexEntry[]> | null = null;
+
+async function fetchSearchIndexData(locale: string): Promise<SearchIndexEntry[]> {
+  const lang = locale.split("-")[0];
+  const response = await fetch(`${API_URLS.projects}${lang}/projects/search-index`, {
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error();
+  const data = await response.json();
+  if (!Array.isArray(data) || (data.length > 0 && !("searchText" in data[0]))) {
+    throw new Error("search-index: unexpected shape");
+  }
+  return data;
+}
+
+export function getSearchIndexCache(locale: string): {
+  data: SearchIndexEntry[] | null;
+  fetch: () => Promise<SearchIndexEntry[]>;
+} {
+  if (cachedIndex && indexLocale === locale) {
+    return { data: cachedIndex, fetch: () => Promise.resolve(cachedIndex!) };
+  }
+  if (indexPromise && indexLocale === locale) {
+    return { data: null, fetch: () => indexPromise! };
+  }
+  indexLocale = locale;
+  indexPromise = fetchSearchIndexData(locale)
+    .then((data) => {
+      cachedIndex = data;
+      return data;
+    })
+    .catch(() => {
+      indexPromise = null;
+      return [];
+    });
+  return { data: null, fetch: () => indexPromise! };
+}

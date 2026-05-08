@@ -67,6 +67,7 @@ export default {
     "app.footer.madeInCanada": "Fait au Canada",
     "app.footer.designedBy": "Conçu par M19.ca",
     "app.footer.english": "Switch to English",
+    "app.footer.lastShipped": "Dernier commit GitHub",
 
     // Loading
     "app.loading": "Chargement...",

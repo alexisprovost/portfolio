@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useIntl } from "react-intl";
+import translate from "@/i18n/translate";
 import { cn } from "@/lib/utils";
 
 interface CommitInfo {
@@ -25,6 +26,26 @@ const formatRelative = (iso: string, locale: string) => {
   return rtf.format(-months, "month");
 };
 
+type Tier = "live" | "active" | "recent" | "idle";
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+const getTier = (iso: string): Tier => {
+  const diff = Date.now() - new Date(iso).getTime();
+  if (diff < DAY_MS) return "live";
+  if (diff < 14 * DAY_MS) return "active";
+  if (diff < 30 * DAY_MS) return "recent";
+  return "idle";
+};
+
+const TIER_DOT: Record<Tier, string> = {
+  live: "bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)] animate-pulse",
+  active: "bg-emerald-500",
+  recent: "bg-amber-500",
+  idle: "bg-charcoal/35 [html[data-theme='dark']_&]:bg-sand/35",
+};
+
 export const LastShipped = () => {
   const intl = useIntl();
   const [data, setData] = useState<CommitInfo | null>(null);
@@ -34,35 +55,39 @@ export const LastShipped = () => {
     fetch("/api/last-commit")
       .then((r) => r.json())
       .then((json: CommitInfo) => {
-        if (!cancelled) setData(json);
+        if (!cancelled && json.ok) setData(json);
       })
       .catch(() => {});
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   if (!data?.ok || !data.at) return null;
 
   const relative = formatRelative(data.at, intl.locale);
   const fullDate = new Date(data.at).toLocaleString(intl.locale);
+  const tier = getTier(data.at);
 
   return (
     <a
       href={data.url}
       target="_blank"
       rel="noopener noreferrer"
-      title={`${data.message} — ${fullDate}`}
+      title={`${data.message}. ${fullDate}`}
       className={cn(
-        "inline-flex items-center gap-1.5 group",
-        "text-charcoal/55 hover:text-charcoal",
-        "[html[data-theme='dark']_&]:text-sand/55 [html[data-theme='dark']_&]:hover:text-sand",
+        "inline-flex items-center gap-1.5",
+        "hover:text-charcoal [html[data-theme='dark']_&]:hover:text-sand",
         "transition-colors"
       )}
     >
       <span
-        className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)] animate-pulse"
+        className={cn("inline-block w-1.5 h-1.5 rounded-full", TIER_DOT[tier])}
         aria-hidden
       />
-      <span className="font-mono">{relative}</span>
+      <span>
+        {translate("app.footer.lastShipped")} {relative}
+      </span>
     </a>
   );
 };

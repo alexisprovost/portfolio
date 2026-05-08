@@ -49,31 +49,30 @@ export const HomePage = ({ locale, onLocaleChange }: HomePageProps) => {
           animate={{ opacity: 1 }}
           transition={{ delay: 0.4, duration: 0.3 }}
         >
-          <p
+          <div
             className={cn(
-              "text-[10px] tracking-wide",
-              "text-charcoal/55 [html[data-theme='dark']_&]:text-sand/55",
-              "flex items-center justify-center gap-1.5 flex-wrap"
+              "text-[10px] tracking-wide leading-relaxed text-center space-y-0.5",
+              "text-charcoal/55 [html[data-theme='dark']_&]:text-sand/55"
             )}
           >
-            <LastShipped />
-            <span className="mx-0.5">·</span>
-            <span className="inline-flex items-center gap-1">
-              {translate("app.footer.madeInCanada")} <span>🇨🇦</span>
-            </span>
-            <span className="mx-0.5">·</span>
-            <a
-              href="https://m19.ca"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cn(
-                "hover:text-charcoal/70 [html[data-theme='dark']_&]:hover:text-sand/70",
-                "transition-colors"
-              )}
-            >
-              {translate("app.footer.designedBy")}
-            </a>
-          </p>
+            <div>
+              <LastShipped />
+            </div>
+            <div className="inline-flex items-center justify-center gap-3">
+              <span>{translate("app.footer.madeInCanada")} 🇨🇦</span>
+              <a
+                href="https://m19.ca"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(
+                  "hover:text-charcoal/70 [html[data-theme='dark']_&]:hover:text-sand/70",
+                  "transition-colors"
+                )}
+              >
+                {translate("app.footer.designedBy")}
+              </a>
+            </div>
+          </div>
         </motion.footer>
       </div>
     </main>

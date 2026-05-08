@@ -1,14 +1,14 @@
 import { useState, useEffect, useMemo } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { Link } from "react-router-dom";
 import { useIntl } from "react-intl";
 import { FiArrowLeft, FiSearch, FiX } from "react-icons/fi";
 import { useWebHaptics } from "web-haptics/react";
+import type Fuse from "fuse.js";
 import { PageLayout } from "@/components/layout";
 import { ProjectCard, ProjectCardSkeleton } from "@/components/projects";
 import { ThemeToggle, LanguageToggle } from "@/components/shared";
-import { Badge } from "@/components/ui";
-import { getProjectsCache } from "@/lib/projectsCache";
+import { getProjectsCache, getSearchIndexCache, type SearchIndexEntry } from "@/lib/projectsCache";
 import translate from "@/i18n/translate";
 import useDocumentTitle from "@/hooks/useDocumentTitle";
 import { cn } from "@/lib/utils";
@@ -29,11 +29,18 @@ export const ProjectsPage = ({ locale, onLocaleChange }: ProjectsPageProps) => {
   const intl = useIntl();
 
   const [projects, setProjects] = useState<any[]>([]);
+  const [searchIndex, setSearchIndex] = useState<SearchIndexEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const [activeTags, setActiveTags] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [fuse, setFuse] = useState<Fuse<SearchIndexEntry> | null>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(query), 120);
+    return () => clearTimeout(t);
+  }, [query]);
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 10);
@@ -46,17 +53,24 @@ export const ProjectsPage = ({ locale, onLocaleChange }: ProjectsPageProps) => {
       setError(false);
       setLoading(true);
 
-      const cache = getProjectsCache(locale);
+      const projCache = getProjectsCache(locale);
+      const idxCache = getSearchIndexCache(locale);
 
-      if (cache.data) {
-        setProjects(cache.data);
+      if (projCache.data) setProjects(projCache.data);
+      if (idxCache.data) setSearchIndex(idxCache.data);
+
+      if (projCache.data && idxCache.data) {
         setLoading(false);
         return;
       }
 
       try {
-        const data = await cache.fetch();
-        setProjects(data);
+        const [projData, idxData] = await Promise.all([
+          projCache.fetch(),
+          idxCache.fetch().catch(() => [] as SearchIndexEntry[]),
+        ]);
+        setProjects(projData);
+        setSearchIndex(idxData);
       } catch {
         setError(true);
       } finally {
@@ -71,54 +85,54 @@ export const ProjectsPage = ({ locale, onLocaleChange }: ProjectsPageProps) => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
 
-  const TOP_TAGS_COUNT = 5;
-
-  const topTags = useMemo(() => {
-    const counts = new Map<string, number>();
-    projects.forEach((p: { technologies?: Tech[] }) => {
-      p.technologies?.forEach((t) => {
-        counts.set(t.name, (counts.get(t.name) ?? 0) + 1);
-      });
+  useEffect(() => {
+    if (!searchIndex.length) {
+      setFuse(null);
+      return;
+    }
+    let cancelled = false;
+    import("fuse.js").then(({ default: FuseCtor }) => {
+      if (cancelled) return;
+      setFuse(
+        new FuseCtor(searchIndex, {
+          keys: [
+            { name: "name", weight: 0.5 },
+            { name: "technologies.name", weight: 0.25 },
+            { name: "searchText", weight: 0.15 },
+            { name: "keywords", weight: 0.1 },
+          ],
+          threshold: 0.35,
+          ignoreLocation: true,
+          minMatchCharLength: 2,
+        })
+      );
     });
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, TOP_TAGS_COUNT)
-      .map(([name]) => name);
-  }, [projects]);
+    return () => {
+      cancelled = true;
+    };
+  }, [searchIndex]);
 
   const filteredProjects = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = debouncedQuery.trim();
+    if (!q) return projects;
+    if (fuse) {
+      const matchedIds = new Set(fuse.search(q).map((r) => String(r.item.id)));
+      return projects.filter((p: { id: string | number }) => matchedIds.has(String(p.id)));
+    }
+    const lc = q.toLowerCase();
     return projects.filter((p: { name?: string; description?: string; technologies?: Tech[] }) => {
-      if (activeTags.size > 0 && !p.technologies?.some((t) => activeTags.has(t.name))) {
-        return false;
-      }
-      if (q) {
-        const haystack = [
-          p.name ?? "",
-          p.description ?? "",
-          ...(p.technologies ?? []).map((t) => t.name),
-        ].join(" ").toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
+      const haystack = [
+        p.name ?? "",
+        p.description ?? "",
+        ...(p.technologies ?? []).map((t) => t.name),
+      ].join(" ").toLowerCase();
+      return haystack.includes(lc);
     });
-  }, [projects, activeTags, query]);
+  }, [projects, debouncedQuery, fuse]);
 
-  const hasFilters = query.length > 0 || activeTags.size > 0;
-  const clearAll = () => {
+  const clearQuery = () => {
     haptic.trigger("light");
     setQuery("");
-    setActiveTags(new Set());
-  };
-
-  const toggleTag = (tag: string) => {
-    haptic.trigger("light");
-    setActiveTags((prev) => {
-      const next = new Set(prev);
-      if (next.has(tag)) next.delete(tag);
-      else next.add(tag);
-      return next;
-    });
   };
 
   return (
@@ -179,9 +193,8 @@ export const ProjectsPage = ({ locale, onLocaleChange }: ProjectsPageProps) => {
           </h1>
         </motion.div>
 
-        {/* Search + top tag chips */}
-        <div className="mb-8 max-w-md mx-auto space-y-3">
-          {/* Search input */}
+        {/* Search */}
+        <div className="mb-8 max-w-md mx-auto">
           <div className="relative">
             <FiSearch
               className={cn(
@@ -196,18 +209,19 @@ export const ProjectsPage = ({ locale, onLocaleChange }: ProjectsPageProps) => {
               placeholder={intl.formatMessage({ id: "app.projects.searchPlaceholder" })}
               aria-label={intl.formatMessage({ id: "app.projects.searchPlaceholder" })}
               className={cn(
-                "w-full pl-9 pr-9 py-2 rounded-full text-sm",
+                "w-full pl-9 pr-9 py-2.5 rounded-full text-base",
                 "bg-white/40 [html[data-theme='dark']_&]:bg-white/5",
                 "border border-sand-dark/40 [html[data-theme='dark']_&]:border-white/10",
                 "text-charcoal placeholder:text-charcoal/40",
                 "[html[data-theme='dark']_&]:text-sand [html[data-theme='dark']_&]:placeholder:text-sand/40",
                 "focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent/40",
-                "transition-colors"
+                "transition-colors",
+                "[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
               )}
             />
-            {hasFilters && (
+            {query.length > 0 && (
               <button
-                onClick={clearAll}
+                onClick={clearQuery}
                 aria-label={intl.formatMessage({ id: "app.projects.clearFilters" })}
                 className={cn(
                   "absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full",
@@ -220,91 +234,83 @@ export const ProjectsPage = ({ locale, onLocaleChange }: ProjectsPageProps) => {
               </button>
             )}
           </div>
-
-          {/* Top tag chips (skeleton during load to avoid layout shift) */}
-          <div className="flex flex-wrap items-center gap-1.5 justify-center min-h-[26px]">
-            {loading ? (
-              [14, 20, 16, 24, 18].map((w, i) => (
-                <div
-                  key={i}
-                  className={cn(
-                    "h-[22px] rounded-full",
-                    "bg-charcoal/5 [html[data-theme='dark']_&]:bg-sand/5",
-                    "relative overflow-hidden",
-                    "after:absolute after:inset-0 after:-translate-x-full after:animate-[shimmer_1.6s_infinite]",
-                    "after:bg-gradient-to-r after:from-transparent after:via-charcoal/5 after:to-transparent",
-                    "[html[data-theme='dark']_&]:after:via-sand/10"
-                  )}
-                  style={{ width: `${w * 4}px` }}
-                />
-              ))
-            ) : (
-              topTags.map((tag) => {
-                const active = activeTags.has(tag);
-                return (
-                  <button
-                    key={tag}
-                    onClick={() => toggleTag(tag)}
-                    className="transition-transform active:scale-95"
-                    aria-pressed={active}
-                  >
-                    <Badge variant={active ? "accent" : "default"} size="sm">
-                      {tag}
-                    </Badge>
-                  </button>
-                );
-              })
-            )}
-          </div>
         </div>
 
-        {/* Content */}
-        {loading ? (
-          <div className="space-y-6">
-            {[0, 1, 2].map((i) => (
-              <ProjectCardSkeleton key={i} />
-            ))}
-          </div>
-        ) : error ? (
-          <motion.div
-            className="text-center py-16"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-          >
-            <p
-              className={cn(
-                "text-charcoal-light [html[data-theme='dark']_&]:text-sand/60"
-              )}
+        {/* Content — overlapping crossfade so skeleton + cards morph as one motion */}
+        <AnimatePresence mode="popLayout" initial={false}>
+          {loading ? (
+            <motion.div
+              key="skeletons"
+              className="space-y-6 w-full"
+              initial={{ opacity: 1, filter: "blur(0px)" }}
+              animate={{ opacity: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0, filter: "blur(10px)" }}
+              transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+              style={{ width: "100%" }}
             >
-              {translate("app.loading.error", { br: <br /> })}
-            </p>
-          </motion.div>
-        ) : filteredProjects.length === 0 ? (
-          <motion.div
-            className="text-center py-16"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-          >
-            <p
-              className={cn(
-                "text-charcoal-light [html[data-theme='dark']_&]:text-sand/60"
-              )}
+              {[0, 1, 2].map((i) => (
+                <ProjectCardSkeleton key={i} />
+              ))}
+            </motion.div>
+          ) : error ? (
+            <motion.div
+              key="error"
+              className="text-center py-16 w-full"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.3 }}
+              style={{ width: "100%" }}
             >
-              {translate("app.projects.noResults")}
-            </p>
-          </motion.div>
-        ) : (
-          <div className="space-y-6">
-            {filteredProjects.map((project, index) => (
-              <ProjectCard
-                key={project.id}
-                project={project}
-                locale={locale}
-                index={index}
-              />
-            ))}
-          </div>
-        )}
+              <p
+                className={cn(
+                  "text-charcoal-light [html[data-theme='dark']_&]:text-sand/60"
+                )}
+              >
+                {translate("app.loading.error", { br: <br /> })}
+              </p>
+            </motion.div>
+          ) : filteredProjects.length === 0 ? (
+            <motion.div
+              key="empty"
+              className="text-center py-16 w-full"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.3 }}
+              style={{ width: "100%" }}
+            >
+              <p
+                className={cn(
+                  "text-charcoal-light [html[data-theme='dark']_&]:text-sand/60"
+                )}
+              >
+                {translate("app.projects.noResults")}
+              </p>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="results"
+              className="space-y-6 w-full"
+              initial={{ opacity: 0, filter: "blur(10px)" }}
+              animate={{ opacity: 1, filter: "blur(0px)" }}
+              exit={{ opacity: 0 }}
+              transition={{
+                opacity: { duration: 0.6, ease: [0.22, 1, 0.36, 1] },
+                filter: { duration: 0.85, ease: [0.22, 1, 0.36, 1] },
+              }}
+              style={{ width: "100%" }}
+            >
+              {filteredProjects.map((project) => (
+                <ProjectCard
+                  key={project.id}
+                  project={project}
+                  locale={locale}
+                />
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </PageLayout>
     </>
   );

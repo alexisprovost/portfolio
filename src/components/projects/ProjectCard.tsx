@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, memo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { format, parseISO, isBefore, isToday, isFuture } from "date-fns";
 import { fr, enUS } from "date-fns/locale";
@@ -29,7 +29,6 @@ interface Project {
 interface ProjectCardProps {
   project: Project;
   locale: string;
-  index: number;
 }
 
 const getDateLocale = (locale: string) => {
@@ -65,7 +64,7 @@ const getLinkProperties = (url: string) => {
   };
 };
 
-export const ProjectCard = ({ project, locale, index }: ProjectCardProps) => {
+const ProjectCardImpl = ({ project, locale }: ProjectCardProps) => {
   const haptic = useWebHaptics();
   const intl = useIntl();
   const { img, name, date, date_end, technologies, description, url } = project;
@@ -96,15 +95,7 @@ export const ProjectCard = ({ project, locale, index }: ProjectCardProps) => {
   const LinkIcon = linkProps?.icon;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 30 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{
-        duration: 0.5,
-        delay: index * 0.1,
-        ease: [0.25, 0.46, 0.45, 0.94],
-      }}
-    >
+    <div>
       <GlassCard className="overflow-hidden" hover={false}>
         {/* Main row - fixed height */}
         <div className="flex flex-col sm:flex-row sm:h-56">
@@ -258,8 +249,10 @@ export const ProjectCard = ({ project, locale, index }: ProjectCardProps) => {
           )}
         </AnimatePresence>
       </GlassCard>
-    </motion.div>
+    </div>
   );
 };
+
+export const ProjectCard = memo(ProjectCardImpl);
 
 export default ProjectCard;
