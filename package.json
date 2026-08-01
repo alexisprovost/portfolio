@@ -32,13 +32,13 @@
     "@tailwindcss/vite": "^4.2.4",
     "@types/canvas-confetti": "^1.9.0",
     "@types/marked": "^6.0.0",
-    "@types/node": "^25.6.0",
+    "@types/node": "^26.1.2",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vercel/node": "^5.7.15",
     "@vitejs/plugin-react": "^6.0.1",
     "tailwindcss": "^4.2.4",
-    "typescript": "^6.0.3",
+    "typescript": "^7.0.2",
     "vite": "^8.0.10",
     "vite-plugin-svgr": "^5.2.0"
   }
